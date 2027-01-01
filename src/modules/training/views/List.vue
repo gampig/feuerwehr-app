@@ -19,19 +19,38 @@
       </v-row>
 
       <v-data-table
+        v-model="selected"
         :search="search"
         :headers="headers"
         :sort-by="sortBy"
         :items="items"
+        item-value="id"
+        :show-select="canDeleteMultipleTrainings"
       >
         <template #top>
-          <v-text-field
-            v-model="search"
-            prepend-inner-icon="mdi-magnify"
-            clearable
-            density="compact"
-            placeholder="Suche"
-          ></v-text-field>
+          <v-row>
+            <v-col md="6" lg="4" cols="12">
+              <v-text-field
+                v-model="search"
+                prepend-inner-icon="mdi-magnify"
+                clearable
+                density="compact"
+                placeholder="Suche"
+              />
+            </v-col>
+            <v-col
+              v-if="selected.length > 0"
+              class="d-flex justify-end align-center"
+            >
+              <v-btn
+                color="secondary"
+                :loading="deleting"
+                @click="confirmDeleteDialog = true"
+              >
+                Löschen
+              </v-btn>
+            </v-col>
+          </v-row>
         </template>
 
         <template #[`item.startTime`]="{ item }">
@@ -47,6 +66,16 @@
         </template>
       </v-data-table>
     </v-container>
+
+    <BaseConfirmDialog
+      v-model="confirmDeleteDialog"
+      title="Löschen bestätigen"
+      width="500"
+      @confirm="deleteSelected"
+    >
+      Möchtest du die {{ selected.length }} ausgewählten Übungen wirklich
+      löschen?
+    </BaseConfirmDialog>
 
     <BaseCreateDialog
       v-model="createTrainingDialog"
@@ -88,6 +117,8 @@ import { VForm } from "vuetify/components/VForm";
 import { required } from "@/utils/rules";
 import { useTrainingsStore } from "../stores/trainings";
 import { useTrainingGroupsStore } from "../stores/trainingGroups";
+import handleError from "@/utils/store/handleError";
+import { showMessage } from "@/utils/notifications";
 
 const router = useRouter();
 
@@ -114,6 +145,9 @@ const items = computed(() =>
     ? trainingsStore.trainingsReversed
     : trainingsStore.trainingsOfToday
 );
+const canDeleteMultipleTrainings = computed(() =>
+  hasAnyRole(Acl.uebungImmerBearbeiten)
+);
 
 const groups = computed<string[]>(
   () => trainingGroupsStore.trainingGroups?.map((g) => g.name) ?? []
@@ -125,6 +159,9 @@ const createTrainingDialog = ref(false);
 const newTrainingTitle = ref<string>();
 const newTrainingGroups = ref<string[]>();
 const editGroupsDialog = ref(false);
+const selected = ref<string[]>([]);
+const confirmDeleteDialog = ref(false);
+const deleting = ref(false);
 
 function showTraining(id: string) {
   router.push({ name: "TrainingShow", params: { id: id } });
@@ -133,6 +170,26 @@ function showTraining(id: string) {
 function showCreateDialog() {
   newTrainingTitle.value = undefined;
   createTrainingDialog.value = true;
+}
+
+async function deleteSelected() {
+  const selectedIds = [...selected.value].filter(
+    (id) =>
+      canDeleteMultipleTrainings.value &&
+      items.value.some((training) => training.id === id)
+  );
+  try {
+    deleting.value = true;
+    for (const trainingId of selectedIds) {
+      await trainingsStore.remove(trainingId);
+    }
+    showMessage(`${selectedIds.length} Übungen gelöscht`, "success");
+    selected.value = [];
+  } catch (error) {
+    handleError(error);
+  } finally {
+    deleting.value = false;
+  }
 }
 
 async function createTraining() {
